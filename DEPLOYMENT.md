@@ -1,37 +1,41 @@
-# Agentflow AI — Production Deployment Guide
+# Agentflow AI — Deployment Guide
 
-## Architecture Overview
-- **Frontend (`client`)**: React 18 + Vite + Bootstrap 5 with route-level `React.lazy` + `Suspense` code splitting.
-- **Backend (`server`)**: Node.js + Express + Mongoose (MongoDB Atlas) + Socket.IO + Redis + BullMQ.
-- **AI Service (`ai-service`)**: Python 3.11 + FastAPI + LangGraph + Gemini (`gemini-3.5-flash-lite`, `gemini-embedding-001` 3072 dims) + Qdrant.
+## 1. Containerized Services (`docker-compose.yml`)
 
-## Security & Network Hardening
-1. **MongoDB Atlas Access Control**:
-   - **Never** use `0.0.0.0/0` as a permanent IP access policy. Restrict MongoDB Atlas Network Access to your VPC NAT gateway / server egress IPs or use PrivateLink.
-2. **Secrets & Encryption**:
-   - Store `JWT_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `INTERNAL_API_SECRET`, `GEMINI_API_KEY`, and `GOOGLE_CLIENT_SECRET` in a secrets manager (never in Git).
-   - Approval tokens are stored encrypted (AES-256-GCM) in Redis with a 15-minute TTL (`PX`), hashed with SHA-256 in MongoDB, and never logged.
-3. **External Write Gate**:
-   - Keep `ENABLE_LIVE_EXTERNAL_WRITES=false` unless explicitly enabling Express-side controlled writes.
+| Service | Port | Purpose | Health Check |
+|---|---|---|---|
+| `redis` | `6379` | BullMQ job queue, leases, AES-256-GCM approval tokens (`appendonly yes`) | `redis-cli ping` |
+| `qdrant` | `6333` | Vector store for 3072-dim document embeddings | TCP `/healthz` check (`healthz check passed`) |
+| `ai-service` | `8000` | FastAPI + LangGraph + Specialist Agents + RAG | `curl -fsS http://127.0.0.1:8000/health` |
+| `server` | `5000` | Express API, BullMQ worker, Socket.IO, Google OAuth | `wget -qO- http://127.0.0.1:5000/api/v1/health` |
+| `client` | `80` | React 18 production bundle served via Nginx | Depends on healthy `server` |
 
-## Health & Readiness Checks
-- **Express Liveness**: `GET /api/v1/health` (returns HTTP `200` when Express is up).
-- **Express Readiness**: `GET /api/v1/ready` (verifies MongoDB connection, Redis `PING` when configured, and AI Service `/health`; returns HTTP `503` if degraded).
-- **AI Service Health**: `GET /health`.
+## 2. Environment Preparation
 
-## Logging & Monitoring
-- Express logs structured request/error/recovery events and persists durable audit trails in MongoDB `ExecutionLog` (never logging OAuth tokens, passwords, or approval tokens).
-- Monitor BullMQ queue depth (`agentflow-executions`), Redis memory/persistence (`--appendonly yes`), MongoDB Atlas connection pool metrics, and `/api/v1/ready` HTTP status.
-
-## Running with Docker Compose
-1. Copy `.env.production.example` to `.env` and populate all secret placeholders.
-2. Build and start services:
-   ```bash
-   docker compose --env-file .env up -d --build
+1. Copy `.env.production.example` (or `.env.example`) to `.env` in the repository root:
+   ```powershell
+   copy .env.production.example .env
    ```
-3. Verify readiness:
-   ```bash
-   curl -fsS http://localhost:5000/api/v1/ready
-   ```
-4. Graceful shutdown:
-   - `server/src/server.js` handles `SIGINT` and `SIGTERM`, closing the BullMQ worker/queue, Redis connection, and HTTP server cleanly.
+2. Populate required secrets (`MONGO_URI`, `JWT_SECRET`, `CREDENTIAL_ENCRYPTION_KEY`, `INTERNAL_API_SECRET`, `GEMINI_API_KEY`, and optional Google OAuth credentials) via your secrets manager or local `.env` (never commit `.env`).
+3. Keep `ENABLE_LIVE_EXTERNAL_WRITES=false` unless explicitly enabling Express-side controlled writes.
+
+## 3. Build, Launch & Verification
+
+```powershell
+# Validate Compose configuration
+docker compose --env-file .env config --quiet
+
+# Build and start all services
+docker compose --env-file .env up -d --build
+
+# Check readiness (MongoDB + Redis + AI Service)
+curl -fsS http://localhost:5000/api/v1/ready
+```
+
+## 4. Production Hardening & Operations
+- **MongoDB Atlas Access Control:** Restrict Network Access to your VPC NAT gateway or egress IPs; never leave `0.0.0.0/0` enabled in production.
+- **Liveness vs. Readiness:**
+  - `GET /api/v1/health` returns `200` when Express is running.
+  - `GET /api/v1/ready` verifies MongoDB connectivity, Redis `PING`, and AI Service `/health` (returns `503` if any dependency is degraded).
+- **Graceful Shutdown:** `server/src/server.js` traps `SIGINT` and `SIGTERM` to drain and close the BullMQ worker/queue, Redis client, and HTTP server cleanly.
+- **Audit Logging:** Express writes structured operational audit logs to MongoDB `ExecutionLog` without logging OAuth tokens, passwords, or approval tokens.
