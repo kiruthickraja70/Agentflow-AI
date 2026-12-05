@@ -1,0 +1,42 @@
+{
+  "name": "agentflow-server",
+  "version": "1.0.0",
+  "description": "Agentflow AI Main Application Server",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "test": "node src/tests/auth.test.js && node src/tests/problems.test.js",
+    "test:persistence": "node src/tests/persistence_verify.test.js",
+    "test:integration": "node src/tests/real_integration.test.js",
+    "test:execution": "node src/tests/execution.test.js",
+    "test:approval": "node src/tests/approval.test.js",
+    "test:documents": "node src/tests/documents.test.js",
+    "test:vectors": "node src/tests/vector_documents.test.js",
+    "test:rag": "node src/tests/rag_documents.test.js",
+    "test:agents": "node src/tests/agents.test.js",
+    "test:phase6": "node src/tests/phase6.test.js",
+    "test:phase7": "node src/tests/phase7.test.js",
+    "verify:google-oauth": "node src/tests/live_google_oauth_verify.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "bullmq": "^6.7.10",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-validator": "^7.1.0",
+    "helmet": "^7.1.0",
+    "ioredis": "^6.1.0",
+    "jsonwebtoken": "^9.0.2",
+    "mongoose": "^8.5.1",
+    "morgan": "^1.10.0",
+    "multer": "^2.5.0",
+    "socket.io": "^4.7.5"
+  },
+  "devDependencies": {
+    "mongodb-memory-server": "^11.4.0",
+    "nodemon": "^3.1.4",
+    "socket.io-client": "^4.8.4"
+  }
+}
